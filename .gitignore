@@ -67,6 +67,8 @@ $RECYCLE.BIN/
 
 # Безопасность
 secrets.env
+ssh.env
+.ssh-*-known-hosts
 *.secret
 .env.local
 .env.
@@ -77,3 +79,4 @@ secrets.env
 
 # Модели (silero_vad.onnx скачивается отдельно)
 models/
+!docker/models/

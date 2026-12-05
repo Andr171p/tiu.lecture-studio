@@ -1,0 +1,11 @@
+name: tiu-lecture-studio
+
+include:
+  - path: docker/postgres.docker-compose.yml
+    project_directory: .
+  - path: docker/redis.docker-compose.yml
+    project_directory: .
+  - path:
+      - docker/models.docker-compose.yml
+      - ${MODELS_GPU_OVERRIDE:-docker/gpu.docker-compose.yml}
+    project_directory: .

@@ -1,0 +1,27 @@
+# Use on Linux hosts where CUDA works but NVIDIA Container Toolkit cannot inject the GPU.
+x-cuda-devices: &cuda-devices
+  runtime: runc
+  devices:
+    - "${NVIDIA_DEVICE:-/dev/nvidia0}:/dev/nvidia0"
+    - /dev/nvidiactl:/dev/nvidiactl
+    - /dev/nvidia-uvm:/dev/nvidia-uvm
+  environment:
+    CUDA_VISIBLE_DEVICES: "0"
+    LD_LIBRARY_PATH: /driver:/usr/local/cuda/lib64:/opt/conda/lib
+  volumes:
+    - type: bind
+      source: ${NVIDIA_LIBCUDA_PATH:-/usr/lib/x86_64-linux-gnu/libcuda.so.1}
+      target: /driver/libcuda.so.1
+      read_only: true
+    - type: bind
+      source: ${NVIDIA_PTXJIT_PATH:-/usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1}
+      target: /driver/libnvidia-ptxjitcompiler.so.1
+      read_only: true
+    - type: bind
+      source: ${NVIDIA_NVVM_PATH:-/usr/lib/x86_64-linux-gnu/libnvidia-nvvm.so.4}
+      target: /driver/libnvidia-nvvm.so.4
+      read_only: true
+
+services:
+  ollama: *cuda-devices
+  media: *cuda-devices

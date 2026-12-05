@@ -1,0 +1,111 @@
+x-model-image: &model-image tiu-lecture-studio/media:local
+
+services:
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.33.3}
+    restart: unless-stopped
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_KEEP_ALIVE: "0"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_CONTEXT_LENGTH: ${LLM_CONTEXT_LENGTH:-8192}
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ollama-setup:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.33.3}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen3.5:9b-q4_K_M}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3:latest}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        for model in "$$LLM_MODEL" "$$EMBEDDING_MODEL"; do
+          ollama show "$$model" >/dev/null 2>&1 || ollama pull "$$model"
+        done
+
+  model-assets:
+    image: *model-image
+    build:
+      context: docker/models
+      args:
+        PYTORCH_IMAGE: ${PYTORCH_IMAGE:-pytorch/pytorch:2.7.1-cuda12.8-cudnn9-runtime}
+    entrypoint: ["/bin/sh", "/app/download-weights.sh"]
+    environment:
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
+      SILERO_WEIGHTS_URL: ${SILERO_WEIGHTS_URL:-https://models.silero.ai/models/tts/ru/v5_6_ru.pt}
+    volumes:
+      - type: bind
+        source: ${MODEL_ASSETS_DIR:-.data/weights}
+        target: /weights
+
+  ollama-proxy:
+    image: ${NGINX_IMAGE:-nginx:1.31.8-alpine@sha256:a3554c0d0b48177b1413c26e01f695334428020d9df01243fbae3e11cfd17417}
+    restart: unless-stopped
+    depends_on:
+      ollama-setup:
+        condition: service_completed_successfully
+    environment:
+      MODELS_API_KEY: ${MODELS_API_KEY:?Set MODELS_API_KEY in .env}
+      NGINX_ENVSUBST_FILTER: "^MODELS_API_KEY$"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$MODELS_API_KEY" in
+          ''|*[!0-9a-fA-F]*) echo "MODELS_API_KEY must use hexadecimal characters" >&2; exit 1 ;;
+        esac
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
+    ports:
+      - "${MODELS_BIND_IP:-127.0.0.1}:${MODELS_PORT:-8181}:8080"
+    volumes:
+      - ./docker/ollama.conf.template:/etc/nginx/templates/default.conf.template:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 6s
+      retries: 6
+
+  media:
+    image: *model-image
+    pull_policy: never
+    profiles: [jobs]
+    init: true
+    network_mode: none
+    working_dir: /work
+    user: "${MEDIA_UID:-1000}:${MEDIA_GID:-1000}"
+    depends_on:
+      model-assets:
+        condition: service_completed_successfully
+    environment:
+      ALIGN_DEVICE: ${ALIGN_DEVICE:-cuda:0}
+      MODEL_THREADS: ${MODEL_THREADS:-2}
+      HOME: /tmp
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      FLASHHEAD_LOSSY_ACCEL: "0"
+      OMP_NUM_THREADS: ${MODEL_THREADS:-2}
+      MKL_NUM_THREADS: ${MODEL_THREADS:-2}
+    volumes:
+      - type: bind
+        source: ${MEDIA_WORK_DIR:-.data/media}
+        target: /work
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MODEL_ASSETS_DIR:-.data/weights}
+        target: /weights
+        read_only: true
+volumes:
+  ollama-data:
