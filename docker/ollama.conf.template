@@ -6,15 +6,17 @@ map $http_authorization $ollama_authorized {
 server {
     listen 8080;
     client_max_body_size 16m;
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    set $ollama_upstream http://ollama:11434;
 
     location = /health {
-        proxy_pass http://ollama:11434/api/version;
+        proxy_pass $ollama_upstream/api/version;
     }
 
     location ~ ^/(v1/(chat/completions|embeddings|models)|api/(chat|embed))$ {
         if ($ollama_authorized = 0) { return 401; }
 
-        proxy_pass http://ollama:11434;
+        proxy_pass $ollama_upstream;
         proxy_http_version 1.1;
         proxy_set_header Authorization "";
         proxy_read_timeout 180s;
