@@ -37,6 +37,7 @@ services:
 
   model-assets:
     image: *model-image
+    profiles: [jobs]
     build:
       context: docker/models
       args:

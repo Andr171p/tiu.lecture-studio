@@ -10,6 +10,7 @@
    ```sh
    mkdir -p .data/media  # Или каталог MEDIA_WORK_DIR из .env
    docker compose build model-assets
+   docker compose run --rm model-assets
    docker compose up -d --wait --remove-orphans
    docker compose ps -a
    ```
@@ -67,7 +68,9 @@ docker compose run --rm media avatar --image portrait.png --audio speech.wav --o
 ```sh
 git pull --ff-only origin main
 docker compose build model-assets
+docker compose run --rm model-assets
 docker compose up -d --wait --remove-orphans
+docker compose up -d --wait --force-recreate --no-deps ollama-proxy
 git status --short --branch
 ```
 
