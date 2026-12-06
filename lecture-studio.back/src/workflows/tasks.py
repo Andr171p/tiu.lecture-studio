@@ -144,16 +144,44 @@ async def execute_produce_video(*, settings: Settings, hub: JobEventHub, job_id:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     storage = LocalStorage(settings.storage_root)
     media_runner = _build_media_runner(settings)
+
+    # Commit "running" immediately — produce can take many minutes of media work.
     async with session_factory() as session, session.begin():
         await update_job_progress(
             session=session,
             job_id=job_id,
             status="running",
-            progress=15,
+            progress=5,
             message=f"Producing media ({media_runner.mode})",
         )
-        await run_produce_video(session=session, project_id=project_id, storage=storage, media_runner=media_runner)
-        await update_job_progress(session=session, job_id=job_id, status="completed", progress=100, message="Production complete")
+    await _publish(hub, job_id, status="running", progress=5, message=f"Producing media ({media_runner.mode})", error=None)
+
+    async def on_progress(percent: int, message: str) -> None:
+        async with session_factory() as session, session.begin():
+            await update_job_progress(
+                session=session,
+                job_id=job_id,
+                status="running",
+                progress=percent,
+                message=message,
+            )
+        await _publish(hub, job_id, status="running", progress=percent, message=message, error=None)
+
+    async with session_factory() as session, session.begin():
+        await run_produce_video(
+            session=session,
+            project_id=project_id,
+            storage=storage,
+            media_runner=media_runner,
+            on_progress=on_progress,
+        )
+        await update_job_progress(
+            session=session,
+            job_id=job_id,
+            status="completed",
+            progress=100,
+            message="Production complete",
+        )
     await _publish(hub, job_id, status="completed", progress=100, message="Production complete", error=None)
     await engine.dispose()
 

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 import json
 import logging
 import uuid
@@ -17,10 +18,17 @@ from production.video.timeline import build_timeline_from_durations
 
 logger = logging.getLogger(__name__)
 
+ProgressCallback = Callable[[int, str], Awaitable[None]]
+
 
 def _production_settings(project: ProjectRow) -> dict:
     raw = (project.settings or {}).get("production") or {}
     return raw if isinstance(raw, dict) else {}
+
+
+async def _emit(on_progress: ProgressCallback | None, percent: int, message: str) -> None:
+    if on_progress is not None:
+        await on_progress(percent, message)
 
 
 async def run_produce_video(
@@ -29,6 +37,7 @@ async def run_produce_video(
     project_id: uuid.UUID,
     storage: LocalStorage,
     media_runner: SshMediaRunner,
+    on_progress: ProgressCallback | None = None,
 ) -> dict:
     project = await session.get(ProjectRow, project_id)
     if project is None:
@@ -63,11 +72,14 @@ async def run_produce_video(
     audio_paths: list[Path] = []
     image_paths: list[Path] = []
     all_words = []
+    total_slides = len(spec.slides)
 
     for index, slide in enumerate(spec.slides):
         spoken = (slide.spoken_text or slide.speaker_notes or slide.title or "").strip()
         if not spoken:
             spoken = f"Слайд {index + 1}"
+        percent = 10 + int(65 * index / max(1, total_slides))
+        await _emit(on_progress, percent, f"Озвучка слайда {index + 1}/{total_slides}")
         speech_path = storage.artifact_path(project_id, "speech", "wav")
         align_path = storage.artifact_path(project_id, "alignment", "json")
         await media_runner.run_speech(text=spoken, output_path=speech_path, voice=voice)
@@ -101,6 +113,7 @@ async def run_produce_video(
         )
     )
 
+    await _emit(on_progress, 78, "Склейка озвучки")
     merged_audio = storage.artifact_path(project_id, "speech", "wav")
     audio_track = concat_audio_files(audio_paths=audio_paths, output_path=merged_audio)
     if audio_track is None:
@@ -125,6 +138,7 @@ async def run_produce_video(
             portrait = Path(project.portrait_path)
 
     if avatar_enabled and portrait is not None and portrait.is_file():
+        await _emit(on_progress, 85, "Генерация аватара")
         candidate = storage.artifact_path(project_id, "avatar", "mp4")
         try:
             await media_runner.run_avatar(
@@ -148,6 +162,7 @@ async def run_produce_video(
     elif avatar_enabled:
         logger.warning("avatar enabled but portrait is missing for project %s", project_id)
 
+    await _emit(on_progress, 92, "Сборка итогового видео")
     video_path = storage.artifact_path(project_id, "video", "mp4")
     compose_slideshow_mp4(
         output_path=video_path,
