@@ -24,23 +24,23 @@ def _build_media_runner(settings: Settings) -> SshMediaRunner:
     mode = (settings.media_mode or "auto").lower()
     docker_sock = Path("/var/run/docker.sock")
     compose_dir = settings.media_compose_dir
-    # /workspace is the repo mount inside the API container; MEDIA_COMPOSE_DIR is the host path for docker.sock.
-    workspace_compose = Path("/workspace/docker-compose.yml")
+    # MEDIA_COMPOSE_DIR is the host path, also bind-mounted into the API container at the same path.
+    host_compose_file = compose_dir / "docker-compose.yml" if str(compose_dir).strip() else Path()
     local_ok = (
         mode in {"auto", "local"}
         and docker_sock.exists()
         and bool(shutil.which("docker"))
         and bool(str(compose_dir).strip())
-        and workspace_compose.is_file()
+        and host_compose_file.is_file()
         and settings.media_work_dir.is_dir()
     )
     if mode in {"auto", "local"} and not local_ok:
         logger.warning(
-            "local media unavailable (sock=%s docker=%s host_compose_dir=%s workspace=%s work=%s)",
+            "local media unavailable (sock=%s docker=%s host_compose_dir=%s compose_file=%s work=%s)",
             docker_sock.exists(),
             bool(shutil.which("docker")),
             compose_dir,
-            workspace_compose.is_file(),
+            host_compose_file,
             settings.media_work_dir,
         )
     local_config = (

@@ -168,11 +168,14 @@ class SshMediaRunner:
 
     async def _compose_local(self, service: str, args: list[str]) -> None:
         assert self._local is not None
+        compose_file = self._local.compose_dir / "docker-compose.yml"
         command = [
             "docker",
             "compose",
             "--project-directory",
             str(self._local.compose_dir),
+            "-f",
+            str(compose_file),
             "--profile",
             "jobs",
             "run",

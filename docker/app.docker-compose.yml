@@ -31,6 +31,8 @@ services:
     volumes:
       - app-storage:/data/storage
       - ./:/workspace:ro
+      # Same host path inside the API container so `docker compose` can read compose files via the socket.
+      - ${APP_MEDIA_COMPOSE_DIR:-.}:${APP_MEDIA_COMPOSE_DIR:-/workspace}:ro
       - ${MEDIA_WORK_DIR:-.data/media}:/media-work
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
