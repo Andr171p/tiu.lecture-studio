@@ -9,6 +9,10 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_HTTP_ENABLED: "true"
       KC_HOSTNAME_STRICT: "false"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME: ${KC_HOSTNAME:-https://192.168.16.176:8090}
+      KC_HOSTNAME_ADMIN: ${KC_HOSTNAME_ADMIN:-http://192.168.16.176:8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     ports:
       - "${KEYCLOAK_BIND_IP:-127.0.0.1}:${KEYCLOAK_PORT:-8080}:8080"
     volumes:

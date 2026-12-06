@@ -9,12 +9,12 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       STORAGE_ROOT: /data/storage
-      CORS_ORIGINS: ${APP_CORS_ORIGINS:-["http://192.168.16.176:8090"]}
+      CORS_ORIGINS: ${APP_CORS_ORIGINS:-["https://192.168.16.176:8090"]}
       OLLAMA_BASE_URL: ${APP_OLLAMA_BASE_URL:-http://ollama-proxy:8080/v1}
       MODELS_API_KEY: ${MODELS_API_KEY}
       LLM_MODEL: ${LLM_MODEL:-qwen3.5:9b-q4_K_M}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3:latest}
-      KEYCLOAK_ISSUER: ${APP_KEYCLOAK_ISSUER:-http://192.168.16.176:8080/realms/lecture-studio}
+      KEYCLOAK_ISSUER: ${APP_KEYCLOAK_ISSUER:-https://192.168.16.176:8090/realms/lecture-studio}
       KEYCLOAK_AUDIENCE: lecture-studio
       KEYCLOAK_JWKS_URL: ${APP_KEYCLOAK_JWKS_URL:-http://keycloak:8080/realms/lecture-studio/protocol/openid-connect/certs}
       AUTH_DISABLED: ${APP_AUTH_DISABLED:-false}
@@ -34,6 +34,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      keycloak:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -51,15 +53,17 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
-        VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://192.168.16.176:8080}
+        VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-https://192.168.16.176:8090}
         VITE_KEYCLOAK_REALM: ${VITE_KEYCLOAK_REALM:-lecture-studio}
         VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-lecture-studio}
     image: ${WEB_IMAGE:-tiu-lecture-studio/web:local}
     restart: unless-stopped
     ports:
-      - "${APP_BIND_IP:-192.168.16.176}:${APP_PORT:-8090}:80"
+      - "${APP_BIND_IP:-192.168.16.176}:${APP_PORT:-8090}:443"
     depends_on:
       api:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
 
 volumes:
