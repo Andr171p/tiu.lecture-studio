@@ -9,7 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir .
+RUN python -c "import tomllib, pathlib; deps=tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['dependencies']; pathlib.Path('/tmp/requirements.txt').write_text('\\n'.join(deps)+'\\n', encoding='utf-8')" \
+    && pip install --no-cache-dir -r /tmp/requirements.txt
 
 COPY alembic.ini ./
 COPY migrations ./migrations
