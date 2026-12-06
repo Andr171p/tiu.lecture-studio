@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     ssh_compose_dir: str = "~/tiu.lecture-studio"
     ssh_media_work_dir: str = "~/tiu.lecture-studio/.data/media"
 
+    # local | ssh | stub | auto (prefer local docker sock, then SSH, else stub)
+    media_mode: str = "auto"
+    media_compose_dir: Path = Field(default=Path(""))
+    media_work_dir: Path = Field(default=Path("/media-work"))
+
 
 def get_settings() -> Settings:
     return Settings()

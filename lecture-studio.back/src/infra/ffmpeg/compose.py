@@ -68,12 +68,54 @@ def concat_audio_files(*, audio_paths: list[Path], output_path: Path) -> Path | 
     return output_path
 
 
+def overlay_avatar(
+    *,
+    base_video: Path,
+    avatar_video: Path,
+    output_path: Path,
+    width: int = 360,
+    margin: int = 32,
+) -> None:
+    """Place avatar in the bottom-right corner over the slideshow."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    filter_complex = (
+        f"[1:v]scale={width}:-2:force_original_aspect_ratio=decrease,"
+        f"format=yuv420p[av];"
+        f"[0:v][av]overlay=W-w-{margin}:H-h-{margin}:eof_action=pass"
+    )
+    _run_ffmpeg(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(base_video),
+            "-i",
+            str(avatar_video),
+            "-filter_complex",
+            filter_complex,
+            "-map",
+            "0:a?",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            "-movflags",
+            "+faststart",
+            str(output_path),
+        ]
+    )
+
+
 def compose_slideshow_mp4(
     *,
     output_path: Path,
     image_paths: list[Path],
     durations_ms: list[int],
     audio_path: Path | None = None,
+    avatar_path: Path | None = None,
 ) -> None:
     if not image_paths:
         msg = "No slide images to compose"
@@ -140,6 +182,7 @@ def compose_slideshow_mp4(
             ]
         )
 
+        slideshow = tmp_dir / "slideshow.mp4"
         if audio_path is not None and audio_path.is_file() and audio_path.stat().st_size > 44:
             _run_ffmpeg(
                 [
@@ -156,20 +199,19 @@ def compose_slideshow_mp4(
                     "-shortest",
                     "-movflags",
                     "+faststart",
-                    str(output_path),
+                    str(slideshow),
                 ]
             )
         else:
-            _run_ffmpeg(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-i",
-                    str(silent_video),
-                    "-c",
-                    "copy",
-                    "-movflags",
-                    "+faststart",
-                    str(output_path),
-                ]
-            )
+            slideshow = silent_video
+
+        if (
+            avatar_path is not None
+            and avatar_path.is_file()
+            and avatar_path.stat().st_size > 1000
+            and avatar_path.read_bytes()[:7] != b"STUBMP4"
+        ):
+            overlay_avatar(base_video=slideshow, avatar_video=avatar_path, output_path=output_path)
+        elif slideshow != output_path:
+            output_path.write_bytes(slideshow.read_bytes())
+

@@ -1,3 +1,6 @@
+from pathlib import Path
+import logging
+import shutil
 import uuid
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -6,13 +9,70 @@ from authoring.author import run_author_lecture
 from config import Settings
 from infra.embeddings.client import HashEmbeddingModel, OpenAICompatibleEmbeddingModel
 from infra.llm.client import OpenAICompatibleLanguageModel, StubLanguageModel
-from infra.media_ssh.runner import SshMediaConfig, SshMediaRunner
+from infra.media_ssh.runner import LocalDockerMediaConfig, SshMediaConfig, SshMediaRunner
 from infra.storage.local import LocalStorage
 from jobs.commands import update_job_progress
 from jobs.dtos import JobEventDTO
 from jobs.events import JobEventHub
 from knowledge.analyze import run_analyze_course
 from production.produce import run_produce_video
+
+logger = logging.getLogger(__name__)
+
+
+def _build_media_runner(settings: Settings) -> SshMediaRunner:
+    mode = (settings.media_mode or "auto").lower()
+    docker_sock = Path("/var/run/docker.sock")
+    compose_dir = settings.media_compose_dir
+    # /workspace is the repo mount inside the API container; MEDIA_COMPOSE_DIR is the host path for docker.sock.
+    workspace_compose = Path("/workspace/docker-compose.yml")
+    local_ok = (
+        mode in {"auto", "local"}
+        and docker_sock.exists()
+        and bool(shutil.which("docker"))
+        and bool(str(compose_dir).strip())
+        and workspace_compose.is_file()
+        and settings.media_work_dir.is_dir()
+    )
+    if mode in {"auto", "local"} and not local_ok:
+        logger.warning(
+            "local media unavailable (sock=%s docker=%s host_compose_dir=%s workspace=%s work=%s)",
+            docker_sock.exists(),
+            bool(shutil.which("docker")),
+            compose_dir,
+            workspace_compose.is_file(),
+            settings.media_work_dir,
+        )
+    local_config = (
+        LocalDockerMediaConfig(
+            compose_dir=compose_dir,
+            media_work_dir=settings.media_work_dir,
+        )
+        if local_ok
+        else None
+    )
+    ssh_config = None
+    if mode in {"auto", "ssh"} and settings.ssh_host:
+        ssh_config = SshMediaConfig(
+            host=settings.ssh_host,
+            user=settings.ssh_user,
+            port=settings.ssh_port,
+            key_path=settings.ssh_key_path,
+            compose_dir=settings.ssh_compose_dir,
+            media_work_dir=settings.ssh_media_work_dir,
+        )
+    if mode == "local":
+        ssh_config = None
+    if mode == "ssh":
+        local_config = None
+    if mode == "stub":
+        local_config = None
+        ssh_config = None
+    return SshMediaRunner(
+        config=ssh_config,
+        local_config=local_config,
+        local_work_dir=settings.storage_root / "media_work",
+    )
 
 
 async def _publish(hub: JobEventHub, job_id: uuid.UUID, **fields) -> None:
@@ -83,19 +143,15 @@ async def execute_produce_video(*, settings: Settings, hub: JobEventHub, job_id:
     engine = create_async_engine(settings.database_url, pool_pre_ping=True)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     storage = LocalStorage(settings.storage_root)
-    media_config = None
-    if settings.ssh_host:
-        media_config = SshMediaConfig(
-            host=settings.ssh_host,
-            user=settings.ssh_user,
-            port=settings.ssh_port,
-            key_path=settings.ssh_key_path,
-            compose_dir=settings.ssh_compose_dir,
-            media_work_dir=settings.ssh_media_work_dir,
-        )
-    media_runner = SshMediaRunner(config=media_config, local_work_dir=settings.storage_root / "media_work")
+    media_runner = _build_media_runner(settings)
     async with session_factory() as session, session.begin():
-        await update_job_progress(session=session, job_id=job_id, status="running", progress=15, message="Producing media")
+        await update_job_progress(
+            session=session,
+            job_id=job_id,
+            status="running",
+            progress=15,
+            message=f"Producing media ({media_runner.mode})",
+        )
         await run_produce_video(session=session, project_id=project_id, storage=storage, media_runner=media_runner)
         await update_job_progress(session=session, job_id=job_id, status="completed", progress=100, message="Production complete")
     await _publish(hub, job_id, status="completed", progress=100, message="Production complete", error=None)

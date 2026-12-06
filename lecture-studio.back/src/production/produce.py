@@ -18,6 +18,11 @@ from production.video.timeline import build_timeline_from_durations
 logger = logging.getLogger(__name__)
 
 
+def _production_settings(project: ProjectRow) -> dict:
+    raw = (project.settings or {}).get("production") or {}
+    return raw if isinstance(raw, dict) else {}
+
+
 async def run_produce_video(
     *,
     session: AsyncSession,
@@ -42,17 +47,30 @@ async def run_produce_video(
         msg = "Presentation has no slides"
         raise ValueError(msg)
 
+    settings = _production_settings(project)
+    voice = str(settings.get("voice_id") or settings.get("voiceId") or "eugene")
+    avatar_enabled = bool(settings.get("avatar_enabled") or settings.get("avatarEnabled"))
+    logger.info(
+        "produce project=%s media_mode=%s voice=%s avatar_enabled=%s",
+        project_id,
+        media_runner.mode,
+        voice,
+        avatar_enabled,
+    )
+
     slide_ids: list[str] = []
     durations_ms: list[int] = []
     audio_paths: list[Path] = []
     image_paths: list[Path] = []
     all_words = []
 
-    for slide in spec.slides:
-        spoken = slide.spoken_text or slide.speaker_notes or slide.title
+    for index, slide in enumerate(spec.slides):
+        spoken = (slide.spoken_text or slide.speaker_notes or slide.title or "").strip()
+        if not spoken:
+            spoken = f"Слайд {index + 1}"
         speech_path = storage.artifact_path(project_id, "speech", "wav")
         align_path = storage.artifact_path(project_id, "alignment", "json")
-        await media_runner.run_speech(text=spoken, output_path=speech_path)
+        await media_runner.run_speech(text=spoken, output_path=speech_path, voice=voice)
         await media_runner.run_align(text=spoken, audio_path=speech_path, output_path=align_path)
         payload = json.loads(align_path.read_text(encoding="utf-8"))
         words = words_from_alignment_json(payload)
@@ -84,39 +102,51 @@ async def run_produce_video(
     )
 
     merged_audio = storage.artifact_path(project_id, "speech", "wav")
-    try:
-        audio_track = concat_audio_files(audio_paths=audio_paths, output_path=merged_audio)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("audio concat failed, composing silent slideshow: %s", exc)
-        audio_track = None
-
-    if audio_track is not None:
-        session.add(
-            ArtifactRow(
-                project_id=project_id,
-                kind="speech",
-                storage_path=str(audio_track),
-            )
+    audio_track = concat_audio_files(audio_paths=audio_paths, output_path=merged_audio)
+    if audio_track is None:
+        msg = "Speech synthesis produced no usable audio"
+        raise RuntimeError(msg)
+    if media_runner.mode == "stub":
+        logger.warning("produced silent stub audio — media backend is not connected")
+    session.add(
+        ArtifactRow(
+            project_id=project_id,
+            kind="speech",
+            storage_path=str(audio_track),
         )
+    )
 
-    portrait = Path(project.portrait_path) if project.portrait_path else None
-    avatar_path = storage.artifact_path(project_id, "avatar", "mp4")
-    if portrait and portrait.is_file() and audio_track is not None:
+    avatar_path: Path | None = None
+    portrait = None
+    if project.portrait_path:
+        try:
+            portrait = storage.resolve(project.portrait_path)
+        except ValueError:
+            portrait = Path(project.portrait_path)
+
+    if avatar_enabled and portrait is not None and portrait.is_file():
+        candidate = storage.artifact_path(project_id, "avatar", "mp4")
         try:
             await media_runner.run_avatar(
                 image_path=portrait,
                 audio_path=audio_track,
-                output_path=avatar_path,
+                output_path=candidate,
             )
-            session.add(
-                ArtifactRow(
-                    project_id=project_id,
-                    kind="avatar",
-                    storage_path=str(avatar_path),
+            if candidate.is_file() and candidate.stat().st_size > 1000 and candidate.read_bytes()[:7] != b"STUBMP4":
+                avatar_path = candidate
+                session.add(
+                    ArtifactRow(
+                        project_id=project_id,
+                        kind="avatar",
+                        storage_path=str(avatar_path),
+                    )
                 )
-            )
+            else:
+                logger.warning("avatar artifact looks empty/stub, skipping overlay")
         except Exception as exc:  # noqa: BLE001
-            logger.warning("avatar generation failed: %s", exc)
+            logger.exception("avatar generation failed: %s", exc)
+    elif avatar_enabled:
+        logger.warning("avatar enabled but portrait is missing for project %s", project_id)
 
     video_path = storage.artifact_path(project_id, "video", "mp4")
     compose_slideshow_mp4(
@@ -124,6 +154,7 @@ async def run_produce_video(
         image_paths=image_paths,
         durations_ms=durations_ms,
         audio_path=audio_track,
+        avatar_path=avatar_path,
     )
 
     session.add(
@@ -131,7 +162,11 @@ async def run_produce_video(
             project_id=project_id,
             kind="video",
             storage_path=str(video_path),
-            meta={"timeline": timeline.model_dump()},
+            meta={
+                "timeline": timeline.model_dump(),
+                "media_mode": media_runner.mode,
+                "avatar_overlay": avatar_path is not None,
+            },
         )
     )
     await session.flush()
@@ -139,4 +174,6 @@ async def run_produce_video(
         "video_path": str(video_path),
         "subtitle_path": str(srt_path),
         "timeline": timeline.model_dump(),
+        "media_mode": media_runner.mode,
+        "avatar_overlay": avatar_path is not None,
     }

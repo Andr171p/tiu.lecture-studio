@@ -137,6 +137,11 @@ export function ProjectProductionPage() {
             />
             Использовать аватар по портрету
           </label>
+          {settings?.avatarEnabled ? (
+            <p className="text-xs text-[var(--muted)]">
+              Нужен портрет, загруженный на этапе Setup. Аватар появится в правом нижнем углу итогового видео.
+            </p>
+          ) : null}
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
