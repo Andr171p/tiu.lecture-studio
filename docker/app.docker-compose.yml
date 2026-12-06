@@ -25,9 +25,10 @@ services:
       SSH_COMPOSE_DIR: ${APP_SSH_COMPOSE_DIR:-/workspace}
       SSH_MEDIA_WORK_DIR: ${APP_SSH_MEDIA_WORK_DIR:-/workspace/.data/media}
       # MEDIA_COMPOSE_DIR must be the host path: docker.sock resolves binds on the host.
+      # Do not set MEDIA_WORK_DIR here — that name belongs to the media job compose bind.
       MEDIA_MODE: ${APP_MEDIA_MODE:-auto}
       MEDIA_COMPOSE_DIR: ${APP_MEDIA_COMPOSE_DIR:-}
-      MEDIA_WORK_DIR: ${APP_MEDIA_WORK_DIR:-/media-work}
+      LS_MEDIA_WORK_DIR: ${APP_LS_MEDIA_WORK_DIR:-/media-work}
     volumes:
       - app-storage:/data/storage
       - ./:/workspace:ro

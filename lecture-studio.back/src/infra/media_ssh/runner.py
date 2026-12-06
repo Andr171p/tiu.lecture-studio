@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import shutil
 import subprocess
 import uuid
@@ -169,6 +170,8 @@ class SshMediaRunner:
     async def _compose_local(self, service: str, args: list[str]) -> None:
         assert self._local is not None
         compose_file = self._local.compose_dir / "docker-compose.yml"
+        # Host-side bind for the media service; must not reuse the API container path.
+        host_media_work = str(self._local.compose_dir / ".data" / "media")
         command = [
             "docker",
             "compose",
@@ -185,8 +188,14 @@ class SshMediaRunner:
             service,
             *args,
         ]
-        logger.info("local media: %s", " ".join(command))
-        await asyncio.to_thread(self._run_checked, command, cwd=self._local.compose_dir)
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in {"MEDIA_WORK_DIR", "LS_MEDIA_WORK_DIR", "APP_LS_MEDIA_WORK_DIR"}
+        }
+        env["MEDIA_WORK_DIR"] = host_media_work
+        logger.info("local media: %s (MEDIA_WORK_DIR=%s)", " ".join(command), host_media_work)
+        await asyncio.to_thread(self._run_checked, command, cwd=self._local.compose_dir, env=env)
 
     async def _write_stub_wav(self, output_path: Path, text: str) -> Path:
         """Write a minimal valid mono PCM WAV (silence sized by text length)."""
@@ -279,8 +288,13 @@ class SshMediaRunner:
         self._run_checked(command)
 
     @staticmethod
-    def _run_checked(command: list[str], *, cwd: Path | None = None) -> None:
-        result = subprocess.run(command, check=False, capture_output=True, text=True, cwd=cwd)
+    def _run_checked(
+        command: list[str],
+        *,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
+    ) -> None:
+        result = subprocess.run(command, check=False, capture_output=True, text=True, cwd=cwd, env=env)
         if result.returncode == 0:
             return
         detail = (result.stderr or result.stdout or "").strip()[-2000:]

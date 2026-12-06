@@ -32,7 +32,7 @@ def _build_media_runner(settings: Settings) -> SshMediaRunner:
         and bool(shutil.which("docker"))
         and bool(str(compose_dir).strip())
         and host_compose_file.is_file()
-        and settings.media_work_dir.is_dir()
+        and settings.ls_media_work_dir.is_dir()
     )
     if mode in {"auto", "local"} and not local_ok:
         logger.warning(
@@ -41,12 +41,12 @@ def _build_media_runner(settings: Settings) -> SshMediaRunner:
             bool(shutil.which("docker")),
             compose_dir,
             host_compose_file,
-            settings.media_work_dir,
+            settings.ls_media_work_dir,
         )
     local_config = (
         LocalDockerMediaConfig(
             compose_dir=compose_dir,
-            media_work_dir=settings.media_work_dir,
+            media_work_dir=settings.ls_media_work_dir,
         )
         if local_ok
         else None

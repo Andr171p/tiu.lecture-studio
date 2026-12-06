@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     # local | ssh | stub | auto (prefer local docker sock, then SSH, else stub)
     media_mode: str = "auto"
     media_compose_dir: Path = Field(default=Path(""))
-    media_work_dir: Path = Field(default=Path("/media-work"))
+    # Path inside the API container where host MEDIA_WORK_DIR is mounted.
+    ls_media_work_dir: Path = Field(default=Path("/media-work"))
 
 
 def get_settings() -> Settings:
