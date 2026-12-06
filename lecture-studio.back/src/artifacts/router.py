@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -39,6 +40,8 @@ _EXTENSIONS: dict[str, str] = {
 class ArtifactItemDTO(ApiModel):
     kind: str
     download_path: str
+    revision: int = 1
+    created_at: datetime | None = None
 
 
 @router.get("/{project_id}/artifacts", response_model=list[ArtifactItemDTO])
@@ -53,7 +56,11 @@ async def list_project_artifacts(
             await session.scalars(
                 select(ArtifactRow)
                 .where(ArtifactRow.project_id == project_id)
-                .order_by(ArtifactRow.kind, ArtifactRow.revision.desc())
+                .order_by(
+                    ArtifactRow.kind,
+                    ArtifactRow.created_at.desc(),
+                    ArtifactRow.revision.desc(),
+                )
             )
         ).all()
         seen: set[str] = set()
@@ -66,6 +73,8 @@ async def list_project_artifacts(
                 ArtifactItemDTO(
                     kind=row.kind,
                     download_path=f"/api/v1/projects/{project_id}/artifacts/{row.kind}/download",
+                    revision=row.revision,
+                    created_at=row.created_at,
                 )
             )
         return items
@@ -83,7 +92,7 @@ async def download_project_artifact(
         row = await session.scalar(
             select(ArtifactRow)
             .where(ArtifactRow.project_id == project_id, ArtifactRow.kind == kind)
-            .order_by(ArtifactRow.revision.desc())
+            .order_by(ArtifactRow.created_at.desc(), ArtifactRow.revision.desc())
         )
         if row is None:
             raise NotFoundError("Artifact not found")
@@ -91,10 +100,13 @@ async def download_project_artifact(
         extension = _EXTENSIONS.get(kind, "bin")
         filename = f"{project_id}-{kind}.{extension}"
     media_type = _CONTENT_TYPES.get(kind, "application/octet-stream")
-    # inline so browsers can play video/audio when opened directly; SPA downloads still set filename
     return FileResponse(
         path,
         media_type=media_type,
         filename=filename,
         content_disposition_type="inline",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "Pragma": "no-cache",
+        },
     )

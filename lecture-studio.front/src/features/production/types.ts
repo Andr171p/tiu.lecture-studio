@@ -10,10 +10,14 @@ export type ArtifactKind = 'video' | 'speech' | 'subtitles' | 'pptx' | 'script' 
 export type ArtifactItem = Readonly<{
   kind: string;
   downloadPath: string;
+  revision?: number;
+  createdAt?: string | null;
 }>;
 
 export type ProductionArtifacts = Readonly<{
   items: readonly ArtifactItem[];
   hasVideo: boolean;
   hasAudio: boolean;
+  videoVersion: string | null;
+  audioVersion: string | null;
 }>;

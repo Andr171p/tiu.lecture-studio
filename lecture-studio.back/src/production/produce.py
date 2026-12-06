@@ -4,7 +4,7 @@ import logging
 import uuid
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from authoring.presentation.spec import PresentationSpec
@@ -29,6 +29,16 @@ def _production_settings(project: ProjectRow) -> dict:
 async def _emit(on_progress: ProgressCallback | None, percent: int, message: str) -> None:
     if on_progress is not None:
         await on_progress(percent, message)
+
+
+async def _next_artifact_revision(session: AsyncSession, project_id: uuid.UUID, kind: str) -> int:
+    current = await session.scalar(
+        select(func.coalesce(func.max(ArtifactRow.revision), 0)).where(
+            ArtifactRow.project_id == project_id,
+            ArtifactRow.kind == kind,
+        )
+    )
+    return int(current or 0) + 1
 
 
 async def run_produce_video(
@@ -110,6 +120,7 @@ async def run_produce_video(
             project_id=project_id,
             kind="subtitles",
             storage_path=str(srt_path),
+            revision=await _next_artifact_revision(session, project_id, "subtitles"),
         )
     )
 
@@ -126,6 +137,7 @@ async def run_produce_video(
             project_id=project_id,
             kind="speech",
             storage_path=str(audio_track),
+            revision=await _next_artifact_revision(session, project_id, "speech"),
         )
     )
 
@@ -153,6 +165,7 @@ async def run_produce_video(
                         project_id=project_id,
                         kind="avatar",
                         storage_path=str(avatar_path),
+                        revision=await _next_artifact_revision(session, project_id, "avatar"),
                     )
                 )
             else:
@@ -177,6 +190,7 @@ async def run_produce_video(
             project_id=project_id,
             kind="video",
             storage_path=str(video_path),
+            revision=await _next_artifact_revision(session, project_id, "video"),
             meta={
                 "timeline": timeline.model_dump(),
                 "media_mode": media_runner.mode,

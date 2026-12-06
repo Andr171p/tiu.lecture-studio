@@ -17,7 +17,7 @@ import { Label } from '@/shared/ui/label';
 import { Alert } from '@/shared/ui/alert';
 import { Spinner } from '@/shared/ui/spinner';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
 const DOWNLOAD_KINDS = [
@@ -36,9 +36,9 @@ export function ProjectProductionPage() {
   const { data: voices } = useProductionVoices(projectId);
   const updateSettings = useUpdateProductionSettings(projectId);
   const [jobId, setJobId] = useState<string | undefined>();
-  const [mediaRevision, setMediaRevision] = useState(0);
   const [downloadingKind, setDownloadingKind] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const refreshedForJob = useRef<string | null>(null);
 
   const { data: artifacts, refetch: refetchArtifacts } = useProductionArtifacts(projectId);
   const { data: job } = useJob(jobId);
@@ -52,30 +52,35 @@ export function ProjectProductionPage() {
     projectId,
     'video',
     Boolean(artifacts?.hasVideo),
-    mediaRevision,
+    artifacts?.videoVersion,
   );
   const audio = useArtifactObjectUrl(
     projectId,
     availableKinds.has('speech') ? 'speech' : 'audio',
     Boolean(artifacts?.hasAudio),
-    mediaRevision,
+    artifacts?.audioVersion,
   );
 
   useEffect(() => {
-    if (job?.status !== 'completed') {
+    if (!jobId || job?.status !== 'completed') {
       return;
     }
+    if (refreshedForJob.current === jobId) {
+      return;
+    }
+    refreshedForJob.current = jobId;
     void (async () => {
       await queryClient.invalidateQueries({ queryKey: productionKeys.artifacts(projectId) });
       await refetchArtifacts();
-      setMediaRevision((value) => value + 1);
     })();
-  }, [job?.status, projectId, queryClient, refetchArtifacts]);
+  }, [job?.status, jobId, projectId, queryClient, refetchArtifacts]);
 
   const produce = useMutation({
     mutationFn: () => workflowsApi.produce(projectId),
     onSuccess: async (res) => {
+      refreshedForJob.current = null;
       setJobId(res.jobId);
+      await queryClient.invalidateQueries({ queryKey: productionKeys.artifacts(projectId) });
     },
   });
 
@@ -207,6 +212,20 @@ export function ProjectProductionPage() {
           ) : null}
 
           {downloadError ? <Alert variant="error">{downloadError}</Alert> : null}
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                void (async () => {
+                  await queryClient.invalidateQueries({ queryKey: productionKeys.artifacts(projectId) });
+                  await refetchArtifacts();
+                })();
+              }}
+            >
+              Обновить предпросмотр
+            </Button>
+          </div>
 
           <ul className="space-y-2 text-sm">
             {DOWNLOAD_KINDS.map(({ kind, label }) => {

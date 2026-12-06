@@ -40,7 +40,7 @@ export function useArtifactObjectUrl(
   projectId: string | undefined,
   kind: string | undefined,
   enabled: boolean,
-  revision = 0,
+  version: string | null | undefined,
 ) {
   const [url, setUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -84,7 +84,7 @@ export function useArtifactObjectUrl(
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [projectId, kind, enabled, revision]);
+  }, [projectId, kind, enabled, version]);
 
   return { url, isLoading, isError };
 }
