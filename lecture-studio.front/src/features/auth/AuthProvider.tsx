@@ -12,9 +12,8 @@ type AuthContextValue = Readonly<{
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function isAuthUser(auth: { user: unknown }): auth is AuthUser {
-  return auth.user !== null;
-}
+function isAuthUser(auth: { type?: string; user: unknown }): auth is AuthUser {
+  return (auth.type === 'user' || auth.type === 'admin') && auth.user != null && typeof auth.user === 'object';}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<AuthPhase>({ status: 'initializing' });

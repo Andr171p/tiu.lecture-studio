@@ -6,7 +6,9 @@ import { Link, Outlet } from 'react-router-dom';
 export function AppShell() {
   const { phase, logout } = useAuth();
   const email =
-    phase.status === 'authenticated' ? (phase.auth.user.email ?? phase.auth.user.id) : null;
+    phase.status === 'authenticated'
+      ? (phase.auth.user?.email ?? phase.auth.user?.id ?? phase.auth.id)
+      : null;
 
   return (
     <div className="flex min-h-full flex-col">
