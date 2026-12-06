@@ -6,7 +6,8 @@ from auth.dependencies import CurrentUser
 from common.api_model import ApiModel
 from infra.database.deps import DbSession
 from jobs import commands as job_commands
-from jobs.dtos import JobDTO
+from jobs.dtos import JobDTO, JobEventDTO
+from jobs.events import JobEventHub
 from projects import commands as project_commands
 from workflows.tasks import execute_analyze_course, execute_author_lecture, execute_produce_video
 
@@ -101,11 +102,44 @@ async def list_project_jobs(project_id: UUID, user: CurrentUser, session: DbSess
         return [job_commands.job_to_dto(row) for row in rows]
 
 
-async def _dispatch(background_tasks, taskiq_task, fallback, settings, hub, job_id, project_id) -> None:
-    if taskiq_task is not None:
+async def _run_workflow_safe(fallback, *, settings, hub: JobEventHub, job_id, project_id) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    try:
+        await fallback(settings=settings, hub=hub, job_id=job_id, project_id=project_id)
+    except Exception as exc:  # noqa: BLE001 — surface failure on the durable job row
+        engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
         try:
-            await taskiq_task.kiq(str(job_id), str(project_id))
-            return
-        except Exception:
-            pass
-    background_tasks.add_task(fallback, settings=settings, hub=hub, job_id=job_id, project_id=project_id)
+            async with session_factory() as session, session.begin():
+                await job_commands.update_job_progress(
+                    session=session,
+                    job_id=job_id,
+                    status="failed",
+                    message="Workflow failed",
+                    error=str(exc)[:2000],
+                )
+            await hub.publish(
+                JobEventDTO(
+                    job_id=job_id,
+                    status="failed",
+                    progress=0,
+                    message="Workflow failed",
+                    error=str(exc)[:2000],
+                )
+            )
+        finally:
+            await engine.dispose()
+
+
+async def _dispatch(background_tasks, taskiq_task, fallback, settings, hub, job_id, project_id) -> None:
+    _ = taskiq_task
+    # In-process execution: MVP has no separate TaskIQ worker container yet.
+    background_tasks.add_task(
+        _run_workflow_safe,
+        fallback,
+        settings=settings,
+        hub=hub,
+        job_id=job_id,
+        project_id=project_id,
+    )

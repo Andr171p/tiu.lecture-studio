@@ -1,5 +1,10 @@
 import { http } from '@/shared/api/client';
-import type { CreateProjectInput, Project, UpdateProjectInput } from '@/features/projects/types';
+import type {
+  CreateProjectInput,
+  Project,
+  ProjectDocument,
+  UpdateProjectInput,
+} from '@/features/projects/types';
 
 export const projectsApi = {
   list(options?: { signal?: AbortSignal }) {
@@ -17,11 +22,15 @@ export const projectsApi = {
   delete(id: string) {
     return http.delete<void>(`/api/v1/projects/${id}`);
   },
-  uploadDocument(projectId: string, file: File, onProgress?: (pct: number) => void) {
+  listDocuments(projectId: string, options?: { signal?: AbortSignal }) {
+    return http.get<readonly ProjectDocument[]>(`/api/v1/projects/${projectId}/documents`, {
+      signal: options?.signal,
+    });
+  },
+  uploadDocument(projectId: string, file: File) {
     const form = new FormData();
     form.append('file', file);
-    void onProgress;
-    return http.post<{ id: string; name: string }>(`/api/v1/projects/${projectId}/documents`, form);
+    return http.post<ProjectDocument>(`/api/v1/projects/${projectId}/documents`, form);
   },
   uploadPortrait(projectId: string, file: File) {
     const form = new FormData();

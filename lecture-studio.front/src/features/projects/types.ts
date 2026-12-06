@@ -20,9 +20,16 @@ export type Project = Readonly<{
 
 export type ProjectSettings = Readonly<{
   targetDurationMinutes?: number | null;
-  topics?: readonly string[] | null;
+  requiredTopics?: readonly string[] | null;
   tone?: string | null;
-  portraitDocumentId?: string | null;
+  themeId?: string | null;
+}>;
+
+export type ProjectDocument = Readonly<{
+  id: string;
+  filename: string;
+  contentType: string;
+  createdAt: string;
 }>;
 
 export type CreateProjectInput = Readonly<{

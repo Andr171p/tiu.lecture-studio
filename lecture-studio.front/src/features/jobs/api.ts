@@ -32,6 +32,12 @@ export const jobsApi = {
     const dto = await http.get<JobDto>(`/api/v1/jobs/${id}`, { signal: options?.signal });
     return mapJob(dto);
   },
+  async listForProject(projectId: string, options?: { signal?: AbortSignal }): Promise<JobSnapshot[]> {
+    const rows = await http.get<readonly JobDto[]>(`/api/v1/projects/${projectId}/jobs`, {
+      signal: options?.signal,
+    });
+    return rows.map(mapJob);
+  },
   eventsPath(id: string) {
     return `/api/v1/jobs/${id}/events`;
   },

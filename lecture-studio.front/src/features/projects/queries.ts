@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 export const projectKeys = {
   all: ['projects'] as const,
   detail: (id: string) => ['projects', id] as const,
+  documents: (id: string) => ['projects', id, 'documents'] as const,
 };
 
 export function useProjects() {
@@ -24,6 +25,19 @@ export function useProject(id: string | undefined) {
       return projectsApi.get(id, { signal });
     },
     enabled: Boolean(id),
+  });
+}
+
+export function useProjectDocuments(projectId: string | undefined) {
+  return useQuery({
+    queryKey: projectId ? projectKeys.documents(projectId) : ['projects', 'none', 'documents'],
+    queryFn: ({ signal }) => {
+      if (!projectId) {
+        throw new Error('project id required');
+      }
+      return projectsApi.listDocuments(projectId, { signal });
+    },
+    enabled: Boolean(projectId),
   });
 }
 
@@ -49,7 +63,11 @@ export function useUpdateProject(id: string) {
 }
 
 export function useUploadProjectDocument(projectId: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (file: File) => projectsApi.uploadDocument(projectId, file),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKeys.documents(projectId) });
+    },
   });
 }

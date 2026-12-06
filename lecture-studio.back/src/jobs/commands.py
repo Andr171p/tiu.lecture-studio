@@ -31,11 +31,14 @@ async def create_job(
 ) -> JobRow:
     if idempotency_key:
         existing = await session.scalar(select(JobRow).where(JobRow.idempotency_key == idempotency_key))
-        if existing is not None and existing.status in {"pending", "running"}:
+        if existing is not None and existing.status == "running":
             return existing
         if existing is not None:
-            # Allow a fresh run after a terminal job; unique key must be released.
+            # Allow retry after pending/failed/completed; release unique key.
             existing.idempotency_key = f"{idempotency_key}:superseded:{existing.id}"
+            if existing.status == "pending":
+                existing.status = "cancelled"
+                existing.message = "Superseded by a new run"
             await session.flush()
     row = JobRow(project_id=project_id, workflow_type=workflow_type, status="pending", idempotency_key=idempotency_key)
     session.add(row)

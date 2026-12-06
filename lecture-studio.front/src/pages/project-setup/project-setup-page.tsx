@@ -1,9 +1,9 @@
 import { DocumentUploadQueue } from '@/features/knowledge/documents/components/document-upload-queue';
 import { JobProgress } from '@/features/jobs';
-import { workflowsApi } from '@/features/jobs/api';
+import { jobsApi, workflowsApi } from '@/features/jobs/api';
 import { projectSetupSchema, type ProjectSetupForm } from '@/features/projects/schemas';
 import { projectsApi } from '@/features/projects/api';
-import { useUpdateProject } from '@/features/projects/queries';
+import { useProject, useUpdateProject } from '@/features/projects/queries';
 import { formatApiError } from '@/shared/api/errors';
 import { Button } from '@/shared/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -11,8 +11,8 @@ import { Input } from '@/shared/ui/input';
 import { Label } from '@/shared/ui/label';
 import { Alert } from '@/shared/ui/alert';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useParams } from 'react-router-dom';
 
@@ -20,26 +20,68 @@ export function ProjectSetupPage() {
   const { id } = useParams<{ id: string }>();
   const projectId = id ?? '';
   const portraitRef = useRef<HTMLInputElement>(null);
+  const { data: project } = useProject(projectId);
   const updateProject = useUpdateProject(projectId);
   const [jobId, setJobId] = useState<string | undefined>();
   const [portraitStatus, setPortraitStatus] = useState<string | null>(null);
 
+  const jobsQuery = useQuery({
+    queryKey: ['projects', projectId, 'jobs'],
+    queryFn: ({ signal }) => jobsApi.listForProject(projectId, { signal }),
+    enabled: Boolean(projectId),
+  });
+
   const {
     register,
     handleSubmit,
+    reset,
     formState: { isDirty },
   } = useForm<ProjectSetupForm>({
     resolver: zodResolver(projectSetupSchema),
     defaultValues: {
-      targetDurationMinutes: 45,
+      targetDurationMinutes: 8,
       topics: '',
       tone: 'academic',
     },
   });
 
+  useEffect(() => {
+    if (!project?.settings) {
+      return;
+    }
+    reset({
+      targetDurationMinutes: project.settings.targetDurationMinutes ?? 8,
+      topics: (project.settings.requiredTopics ?? []).join(', '),
+      tone: project.settings.tone ?? 'academic',
+    });
+  }, [project, reset]);
+
+  useEffect(() => {
+    const analyzeJobs = (jobsQuery.data ?? [])
+      .filter((job) => job.type === 'analyze_course')
+      .sort((a, b) => {
+        const left = a.id;
+        const right = b.id;
+        return left < right ? 1 : left > right ? -1 : 0;
+      });
+    const latest = analyzeJobs[0];
+    if (latest && !jobId) {
+      setJobId(latest.id);
+    }
+  }, [jobsQuery.data, jobId]);
+
+  useEffect(() => {
+    if (project?.portraitUploaded) {
+      setPortraitStatus('Портрет загружен');
+    }
+  }, [project?.portraitUploaded]);
+
   const analyze = useMutation({
     mutationFn: () => workflowsApi.analyze(projectId),
-    onSuccess: (data) => setJobId(data.jobId),
+    onSuccess: (data) => {
+      setJobId(data.jobId);
+      void jobsQuery.refetch();
+    },
   });
 
   const onSaveSettings = handleSubmit(async (values) => {
@@ -52,7 +94,7 @@ export function ProjectSetupPage() {
     await updateProject.mutateAsync({
       settings: {
         targetDurationMinutes: values.targetDurationMinutes,
-        topics,
+        requiredTopics: topics,
         tone: values.tone,
       },
     });
@@ -135,22 +177,17 @@ export function ProjectSetupPage() {
             <Alert variant="error">{formatApiError(updateProject.error)}</Alert>
           ) : null}
 
-          <div className="border-t border-[var(--border)] pt-4">
+          <div className="space-y-3 border-t border-[var(--border)] pt-4">
             <Button onClick={() => analyze.mutate()} loading={analyze.isPending}>
-              Запустить анализ
+              {jobId ? 'Перезапустить анализ' : 'Запустить анализ'}
             </Button>
             {analyze.isError ? (
-              <Alert className="mt-2" variant="error">
-                {formatApiError(analyze.error)}
-              </Alert>
-            ) : null}
-            {jobId ? (
-              <hr className="border-[var(--border)]" />
+              <Alert variant="error">{formatApiError(analyze.error)}</Alert>
             ) : null}
             <JobProgress jobId={jobId} title="Анализ курса" />
             {jobId ? (
               <Link
-                className="mt-3 inline-block text-sm text-[var(--accent)]"
+                className="inline-block text-sm text-[var(--accent)]"
                 to={`/projects/${projectId}/analysis`}
               >
                 Перейти к результатам анализа →
