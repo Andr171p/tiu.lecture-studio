@@ -67,9 +67,26 @@ class SshMediaRunner:
             return output_path
 
     async def _write_stub_wav(self, output_path: Path, text: str) -> Path:
+        """Write a minimal valid mono PCM WAV (silence sized by text length)."""
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        header = b"RIFF" + (36 + len(text)).to_bytes(4, "little") + b"WAVEfmt "
-        output_path.write_bytes(header + text.encode("utf-8")[:64])
+        sample_rate = 16_000
+        duration_sec = max(1.0, min(12.0, 0.08 * max(1, len(text.split()))))
+        num_samples = int(sample_rate * duration_sec)
+        data = b"\x00\x00" * num_samples
+        byte_rate = sample_rate * 2
+        block_align = 2
+        bits_per_sample = 16
+        data_size = len(data)
+        header = b"RIFF" + (36 + data_size).to_bytes(4, "little") + b"WAVEfmt "
+        header += (16).to_bytes(4, "little")  # PCM chunk size
+        header += (1).to_bytes(2, "little")  # audio format PCM
+        header += (1).to_bytes(2, "little")  # mono
+        header += sample_rate.to_bytes(4, "little")
+        header += byte_rate.to_bytes(4, "little")
+        header += block_align.to_bytes(2, "little")
+        header += bits_per_sample.to_bytes(2, "little")
+        header += b"data" + data_size.to_bytes(4, "little")
+        output_path.write_bytes(header + data)
         return output_path
 
     async def _write_stub_alignment(self, output_path: Path, text: str) -> Path:
