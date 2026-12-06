@@ -39,11 +39,11 @@ async function parseErrorBody(response: Response): Promise<ApiErrorBody | undefi
 async function buildHeaders(
   initHeaders: Record<string, string> | undefined,
   skipAuth: boolean,
-  isFormData: boolean,
+  options: { isFormData: boolean; jsonBody: boolean },
 ): Promise<Headers> {
   const headers = new Headers(initHeaders);
 
-  if (!isFormData && !headers.has('Content-Type')) {
+  if (options.jsonBody && !options.isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -57,14 +57,31 @@ async function buildHeaders(
   return headers;
 }
 
-export async function apiRequest<T>(
+function raiseForStatus(response: Response, errorBody: ApiErrorBody | undefined): never {
+  const message =
+    response.status === 401
+      ? 'Требуется авторизация'
+      : response.status === 403
+        ? 'Доступ запрещён'
+        : response.status === 404
+          ? 'Ресурс не найден'
+          : response.status === 409
+            ? 'Конфликт версии'
+            : `Ошибка запроса (${response.status})`;
+  throw new ApiError(response.status, message, errorBody);
+}
+
+async function apiRequest<T>(
   method: string,
   path: string,
   body?: unknown,
   options: RequestOptions = {},
 ): Promise<T> {
   const isFormData = body instanceof FormData;
-  const headers = await buildHeaders(options.headers, options.skipAuth ?? false, isFormData);
+  const headers = await buildHeaders(options.headers, options.skipAuth ?? false, {
+    isFormData,
+    jsonBody: body !== undefined && !isFormData,
+  });
 
   const response = await fetch(resolveUrl(path), {
     method,
@@ -78,18 +95,7 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    const errorBody = await parseErrorBody(response);
-    const message =
-      response.status === 401
-        ? 'Требуется авторизация'
-        : response.status === 403
-          ? 'Доступ запрещён'
-          : response.status === 404
-            ? 'Ресурс не найден'
-            : response.status === 409
-              ? 'Конфликт версии'
-              : `Ошибка запроса (${response.status})`;
-    throw new ApiError(response.status, message, errorBody);
+    raiseForStatus(response, await parseErrorBody(response));
   }
 
   if (response.status === 202) {
@@ -104,8 +110,28 @@ export async function apiRequest<T>(
   return undefined as T;
 }
 
+async function apiRequestBlob(
+  path: string,
+  options: RequestOptions = {},
+): Promise<Blob> {
+  const headers = await buildHeaders(options.headers, options.skipAuth ?? false, {
+    isFormData: false,
+    jsonBody: false,
+  });
+  const response = await fetch(resolveUrl(path), {
+    method: 'GET',
+    headers,
+    signal: options.signal,
+  });
+  if (!response.ok) {
+    raiseForStatus(response, await parseErrorBody(response));
+  }
+  return response.blob();
+}
+
 export const http = {
   get: <T>(path: string, options?: RequestOptions) => apiRequest<T>('GET', path, undefined, options),
+  getBlob: (path: string, options?: RequestOptions) => apiRequestBlob(path, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     apiRequest<T>('POST', path, body, options),
   patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>

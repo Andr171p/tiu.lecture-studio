@@ -1,7 +1,10 @@
-import { artifactDownloadUrl } from '@/features/artifacts/lib';
+import { downloadArtifact } from '@/features/artifacts/lib';
 import { JobProgress } from '@/features/jobs';
 import { workflowsApi } from '@/features/jobs/api';
+import { useJob } from '@/features/jobs/queries';
 import {
+  productionKeys,
+  useArtifactObjectUrl,
   useProductionArtifacts,
   useProductionSettings,
   useProductionVoices,
@@ -12,29 +15,81 @@ import { Button } from '@/shared/ui/button';
 import { Card, CardBody, CardHeader, CardTitle } from '@/shared/ui/card';
 import { Label } from '@/shared/ui/label';
 import { Alert } from '@/shared/ui/alert';
-import { useMutation } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Spinner } from '@/shared/ui/spinner';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
+
+const DOWNLOAD_KINDS = [
+  { kind: 'video', label: 'Видео (MP4)' },
+  { kind: 'speech', label: 'Озвучка (WAV)' },
+  { kind: 'subtitles', label: 'Субтитры (SRT)' },
+  { kind: 'pptx', label: 'Презентация (PPTX)' },
+  { kind: 'script', label: 'Сценарий (MD)' },
+] as const;
 
 export function ProjectProductionPage() {
   const { id } = useParams<{ id: string }>();
   const projectId = id ?? '';
+  const queryClient = useQueryClient();
   const { data: settings, isLoading } = useProductionSettings(projectId);
   const { data: voices } = useProductionVoices(projectId);
   const updateSettings = useUpdateProductionSettings(projectId);
   const [jobId, setJobId] = useState<string | undefined>();
-  const { data: artifacts, refetch: refetchArtifacts } = useProductionArtifacts(
-    projectId,
-    Boolean(jobId),
+  const [mediaRevision, setMediaRevision] = useState(0);
+  const [downloadingKind, setDownloadingKind] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const { data: artifacts, refetch: refetchArtifacts } = useProductionArtifacts(projectId);
+  const { data: job } = useJob(jobId);
+
+  const availableKinds = useMemo(
+    () => new Set(artifacts?.items.map((item) => item.kind) ?? []),
+    [artifacts],
   );
+
+  const video = useArtifactObjectUrl(
+    projectId,
+    'video',
+    Boolean(artifacts?.hasVideo),
+    mediaRevision,
+  );
+  const audio = useArtifactObjectUrl(
+    projectId,
+    availableKinds.has('speech') ? 'speech' : 'audio',
+    Boolean(artifacts?.hasAudio),
+    mediaRevision,
+  );
+
+  useEffect(() => {
+    if (job?.status !== 'completed') {
+      return;
+    }
+    void (async () => {
+      await queryClient.invalidateQueries({ queryKey: productionKeys.artifacts(projectId) });
+      await refetchArtifacts();
+      setMediaRevision((value) => value + 1);
+    })();
+  }, [job?.status, projectId, queryClient, refetchArtifacts]);
 
   const produce = useMutation({
     mutationFn: () => workflowsApi.produce(projectId),
     onSuccess: async (res) => {
       setJobId(res.jobId);
-      await refetchArtifacts();
     },
   });
+
+  async function handleDownload(kind: string) {
+    setDownloadError(null);
+    setDownloadingKind(kind);
+    try {
+      await downloadArtifact(projectId, kind);
+    } catch (error) {
+      setDownloadError(formatApiError(error));
+    } finally {
+      setDownloadingKind(null);
+    }
+  }
 
   if (!projectId) {
     return null;
@@ -115,30 +170,55 @@ export function ProjectProductionPage() {
           <CardTitle>Предпросмотр и экспорт</CardTitle>
         </CardHeader>
         <CardBody className="space-y-4">
-          {artifacts?.videoUrl ? (
-            <video className="aspect-video w-full rounded border border-[var(--border)]" controls src={artifacts.videoUrl}>
+          {video.isLoading ? (
+            <div className="flex aspect-video w-full items-center justify-center gap-2 rounded border border-[var(--border)] text-sm text-[var(--muted)]">
+              <Spinner className="size-4" />
+              Загрузка видео…
+            </div>
+          ) : null}
+          {video.url ? (
+            <video
+              key={video.url}
+              className="aspect-video w-full rounded border border-[var(--border)] bg-black"
+              controls
+              preload="metadata"
+              src={video.url}
+            >
               <track kind="captions" />
             </video>
-          ) : (
-            <p className="text-sm text-[var(--muted)]">Видео появится после завершения продакшна.</p>
-          )}
-          {artifacts?.audioUrl ? (
-            <audio className="w-full" controls src={artifacts.audioUrl}>
+          ) : null}
+          {!video.isLoading && !video.url ? (
+            <p className="text-sm text-[var(--muted)]">
+              {video.isError
+                ? 'Не удалось загрузить видео для предпросмотра.'
+                : 'Видео появится после завершения продакшна.'}
+            </p>
+          ) : null}
+
+          {audio.url ? (
+            <audio key={audio.url} className="w-full" controls preload="metadata" src={audio.url}>
               <track kind="captions" />
             </audio>
           ) : null}
+
+          {downloadError ? <Alert variant="error">{downloadError}</Alert> : null}
+
           <ul className="space-y-2 text-sm">
-            {(['video', 'speech', 'subtitles', 'pptx', 'script'] as const).map((kind) => (
-              <li key={kind}>
-                <a
-                  className="text-[var(--accent)] hover:underline"
-                  href={artifactDownloadUrl(projectId, kind)}
-                  download
-                >
-                  Скачать {kind.toUpperCase()}
-                </a>
-              </li>
-            ))}
+            {DOWNLOAD_KINDS.map(({ kind, label }) => {
+              const available = availableKinds.has(kind) || (kind === 'speech' && availableKinds.has('audio'));
+              return (
+                <li key={kind}>
+                  <button
+                    type="button"
+                    className="text-[var(--accent)] hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={!available || downloadingKind === kind}
+                    onClick={() => void handleDownload(kind === 'speech' && !availableKinds.has('speech') ? 'audio' : kind)}
+                  >
+                    {downloadingKind === kind ? 'Скачивание…' : `Скачать ${label}`}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </CardBody>
       </Card>

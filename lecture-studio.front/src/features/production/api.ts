@@ -1,37 +1,23 @@
-import { apiBaseUrl } from '@/shared/config/env';
 import { http } from '@/shared/api/client';
-import type { ProductionArtifacts, ProductionSettings } from '@/features/production/types';
+import type { ArtifactItem, ProductionArtifacts, ProductionSettings } from '@/features/production/types';
+import { artifactDownloadPath } from '@/features/artifacts/lib';
 
 type ArtifactItemDto = Readonly<{
   kind: string;
   downloadPath: string;
 }>;
 
-function artifactUrl(downloadPath: string): string {
-  const base = apiBaseUrl();
-  return base ? `${base}${downloadPath}` : downloadPath;
-}
-
-const KIND_TO_FIELD: Record<string, keyof ProductionArtifacts> = {
-  video: 'videoUrl',
-  speech: 'audioUrl',
-  audio: 'audioUrl',
-  subtitles: 'subtitlesUrl',
-  pptx: 'pptxUrl',
-  presentation: 'pptxUrl',
-  pdf: 'pdfUrl',
-  script: 'scriptUrl',
-};
-
 function mapArtifacts(items: readonly ArtifactItemDto[]): ProductionArtifacts {
-  const result: Record<string, string> = {};
-  for (const item of items) {
-    const field = KIND_TO_FIELD[item.kind];
-    if (field && !result[field]) {
-      result[field] = artifactUrl(item.downloadPath);
-    }
-  }
-  return result as ProductionArtifacts;
+  const mapped: ArtifactItem[] = items.map((item) => ({
+    kind: item.kind,
+    downloadPath: item.downloadPath,
+  }));
+  const kinds = new Set(mapped.map((item) => item.kind));
+  return {
+    items: mapped,
+    hasVideo: kinds.has('video'),
+    hasAudio: kinds.has('speech') || kinds.has('audio'),
+  };
 }
 
 export const productionApi = {
@@ -54,5 +40,8 @@ export const productionApi = {
       { signal: options?.signal },
     );
     return mapArtifacts(items);
+  },
+  getArtifactBlob(projectId: string, kind: string, options?: { signal?: AbortSignal }) {
+    return http.getBlob(artifactDownloadPath(projectId, kind), { signal: options?.signal });
   },
 };

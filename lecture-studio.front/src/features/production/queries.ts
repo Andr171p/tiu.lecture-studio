@@ -1,6 +1,7 @@
 import { productionApi } from '@/features/production/api';
 import type { ProductionSettings } from '@/features/production/types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 
 export const productionKeys = {
   settings: (projectId: string) => ['production', projectId, 'settings'] as const,
@@ -32,6 +33,60 @@ export function useProductionArtifacts(projectId: string | undefined, enabled = 
     },
     enabled: Boolean(projectId) && enabled,
   });
+}
+
+/** Loads artifact bytes with Bearer auth and exposes a blob: URL for <video>/<audio>. */
+export function useArtifactObjectUrl(
+  projectId: string | undefined,
+  kind: string | undefined,
+  enabled: boolean,
+  revision = 0,
+) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isError, setIsError] = useState(false);
+
+  useEffect(() => {
+    if (!projectId || !kind || !enabled) {
+      setUrl(null);
+      setIsLoading(false);
+      setIsError(false);
+      return;
+    }
+
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setIsLoading(true);
+    setIsError(false);
+    setUrl(null);
+
+    void productionApi
+      .getArtifactBlob(projectId, kind)
+      .then((blob) => {
+        if (cancelled) {
+          return;
+        }
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) {
+          return;
+        }
+        setIsError(true);
+        setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [projectId, kind, enabled, revision]);
+
+  return { url, isLoading, isError };
 }
 
 export function useProductionVoices(projectId: string) {

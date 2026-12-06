@@ -24,6 +24,17 @@ _CONTENT_TYPES: dict[str, str] = {
     "pdf": "application/pdf",
 }
 
+_EXTENSIONS: dict[str, str] = {
+    "video": "mp4",
+    "speech": "wav",
+    "audio": "wav",
+    "subtitles": "srt",
+    "pptx": "pptx",
+    "presentation": "pptx",
+    "script": "md",
+    "pdf": "pdf",
+}
+
 
 class ArtifactItemDTO(ApiModel):
     kind: str
@@ -77,6 +88,13 @@ async def download_project_artifact(
         if row is None:
             raise NotFoundError("Artifact not found")
         path = row.storage_path
-        filename = f"{project_id}-{kind}"
+        extension = _EXTENSIONS.get(kind, "bin")
+        filename = f"{project_id}-{kind}.{extension}"
     media_type = _CONTENT_TYPES.get(kind, "application/octet-stream")
-    return FileResponse(path, media_type=media_type, filename=filename)
+    # inline so browsers can play video/audio when opened directly; SPA downloads still set filename
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=filename,
+        content_disposition_type="inline",
+    )

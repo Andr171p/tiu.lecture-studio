@@ -5,11 +5,15 @@ export type ProductionSettings = Readonly<{
   consentGiven?: boolean;
 }>;
 
+export type ArtifactKind = 'video' | 'speech' | 'subtitles' | 'pptx' | 'script' | 'pdf' | 'audio';
+
+export type ArtifactItem = Readonly<{
+  kind: string;
+  downloadPath: string;
+}>;
+
 export type ProductionArtifacts = Readonly<{
-  videoUrl?: string | null;
-  audioUrl?: string | null;
-  subtitlesUrl?: string | null;
-  pptxUrl?: string | null;
-  pdfUrl?: string | null;
-  scriptUrl?: string | null;
+  items: readonly ArtifactItem[];
+  hasVideo: boolean;
+  hasAudio: boolean;
 }>;
