@@ -1,10 +1,30 @@
 # Lecture Studio
 
-Локальный стек для разработки Lecture Studio. Корневой [docker-compose.yml](docker-compose.yml) подключает Ollama, медиамодели, PostgreSQL и Redis через `include`.
+Локальный AI-сервис для подготовки заключительных видеолекций из учебных материалов (PDF/DOCX/PPTX).
 
-- [Первое развёртывание](docs/deployment.md)
-- [Конфигурация `.env` и GPU](docs/configuration.md)
-- [API Ollama и медиазадачи](docs/interfaces.md)
-- [Обновление из Git, откат и диагностика](docs/operations.md)
+## Состав репозитория
 
-[Оглавление документации](docs/README.md) · [Шаблон окружения](.env.example)
+| Путь | Назначение |
+| --- | --- |
+| [`lecture-studio.back`](lecture-studio.back) | FastAPI + TaskIQ backend (модульный монолит) |
+| [`lecture-studio.front`](lecture-studio.front) | React SPA (Vite + Keycloak PKCE) |
+| [`docker/`](docker) | Postgres, Redis, Keycloak, Ollama, media CLI |
+| [`docs/`](docs) | Продукт, деплой, разработка |
+
+## Быстрый старт разработчика
+
+1. Инфраструктура: `docker compose up -d --wait postgres redis keycloak`
+2. Backend: см. [`docs/development.md`](docs/development.md) и [`lecture-studio.back/.env.example`](lecture-studio.back/.env.example)
+3. Frontend: `cd lecture-studio.front && pnpm install && pnpm dev`
+4. Модели на GPU-сервере: [`docs/interfaces.md`](docs/interfaces.md)
+
+## Документация
+
+- [Продуктовая спецификация MVP](docs/PRODUCT_SPEC.md)
+- [Локальная разработка](docs/development.md)
+- [Развёртывание](docs/deployment.md)
+- [Конфигурация](docs/configuration.md)
+- [Интерфейсы Ollama / media / Keycloak](docs/interfaces.md)
+- [Эксплуатация](docs/operations.md)
+
+[Оглавление](docs/README.md) · [Шаблон `.env`](.env.example)

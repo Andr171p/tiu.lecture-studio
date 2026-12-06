@@ -1,0 +1,10 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "fontFamily": "Helvetica",
+  "titleSizePt": 36,
+  "bodySizePt": 24,
+  "background": "#fafafa",
+  "primary": "#111111",
+  "accent": "#666666"
+}

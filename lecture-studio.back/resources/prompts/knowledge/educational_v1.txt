@@ -1,0 +1,2 @@
+Rate educational significance of each block for a university closing lecture.
+Return structured JSON with scores 0..1 and short rationale per block.

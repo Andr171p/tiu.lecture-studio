@@ -1,0 +1,10 @@
+{
+  "id": "academic",
+  "name": "Academic",
+  "fontFamily": "Arial",
+  "titleSizePt": 40,
+  "bodySizePt": 24,
+  "background": "#ffffff",
+  "primary": "#1f3a5f",
+  "accent": "#c9a227"
+}

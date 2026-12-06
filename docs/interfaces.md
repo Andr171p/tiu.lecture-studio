@@ -47,6 +47,22 @@ docker compose run --rm media avatar --image portrait.png --audio speech.wav --o
 
 `speech` вызывает Silero и создаёт WAV 24 кГц. `align` возвращает JSON с полями `word`, `start` и `end` в секундах. `avatar` запускает штатный FlashHead CLI и записывает MP4 со звуком.
 
+## Keycloak
+
+| Откуда подключаетесь | Базовый URL | Примечание |
+|---|---|---|
+| С хоста по умолчанию | `http://127.0.0.1:8080` | Админ-консоль: `/admin` |
+| Из сервиса той же сети Compose | `http://keycloak:8080` | Issuer для realm: `http://<хост>:8080/realms/lecture-studio` |
+
+| Параметр OIDC | Значение |
+|---|---|
+| Realm | `lecture-studio` |
+| Public client | `lecture-studio` |
+| Redirect URIs (dev) | `http://localhost:5173/*`, `http://127.0.0.1:5173/*` |
+| Тестовый пользователь (только local/MVP) | `teacher` / `teacher`, роль `user` |
+
+OpenID metadata: `GET http://127.0.0.1:8080/realms/lecture-studio/.well-known/openid-configuration`. Access token должен содержать audience `lecture-studio` (protocol mapper на клиенте).
+
 ## PostgreSQL и Redis
 
 | Сервис | Внутри Compose | С хоста по умолчанию |

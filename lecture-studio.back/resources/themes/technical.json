@@ -1,0 +1,10 @@
+{
+  "id": "technical",
+  "name": "Technical",
+  "fontFamily": "Consolas",
+  "titleSizePt": 34,
+  "bodySizePt": 22,
+  "background": "#0d1117",
+  "primary": "#e6edf3",
+  "accent": "#2f81f7"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "editorial",
+  "name": "Editorial",
+  "fontFamily": "Georgia",
+  "titleSizePt": 38,
+  "bodySizePt": 26,
+  "background": "#fffaf5",
+  "primary": "#2b2b2b",
+  "accent": "#b23a48"
+}
