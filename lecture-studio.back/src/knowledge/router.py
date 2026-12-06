@@ -172,6 +172,7 @@ async def get_knowledge_graph(project_id: UUID, user: CurrentUser, session: DbSe
         relations = (
             await session.scalars(select(ConceptRelationRow).where(ConceptRelationRow.project_id == project_id))
         ).all()
+        concept_ids = {c.id for c in concepts}
         return KnowledgeSnapshot(
             project_id=str(project_id),
             concepts=[
@@ -193,5 +194,6 @@ async def get_knowledge_graph(project_id: UUID, user: CurrentUser, session: DbSe
                     confirmed=r.confirmed,
                 )
                 for r in relations
+                if r.source_id in concept_ids and r.target_id in concept_ids and r.source_id != r.target_id
             ],
         )

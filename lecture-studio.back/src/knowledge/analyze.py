@@ -13,7 +13,7 @@ from infra.database.models import (
     ProjectRow,
 )
 from infra.embeddings.client import OpenAICompatibleEmbeddingModel
-from infra.llm.client import Message, OpenAICompatibleLanguageModel, StubLanguageModel
+from infra.llm.client import Message, OpenAICompatibleLanguageModel, StructuredGenerationError, StubLanguageModel
 from infra.parsers.dispatch import parse_document
 from infra.storage.local import LocalStorage
 from knowledge.assessment.coverage import meets_minimum_coverage, topic_coverage
@@ -29,9 +29,21 @@ from knowledge.assessment.scoring import (
 from knowledge.concepts.contracts import ConceptNode, ConceptRelation, KnowledgeSnapshot
 
 
+class ExtractedConcept(BaseModel):
+    name: str
+    description: str = ""
+    block_index: int | None = None
+
+
+class ExtractedRelation(BaseModel):
+    source_name: str
+    target_name: str
+    relation_type: str = "related"
+
+
 class ConceptExtraction(BaseModel):
-    concepts: list[ConceptNode]
-    relations: list[ConceptRelation] = Field(default_factory=list)
+    concepts: list[ExtractedConcept] = Field(default_factory=list)
+    relations: list[ExtractedRelation] = Field(default_factory=list)
 
 
 async def run_analyze_course(
@@ -157,25 +169,38 @@ async def run_analyze_course(
         row.selected = row.id in selected_ids
 
     concept_payload = await _extract_concepts(llm=llm, project_title=project.title, blocks=block_rows[:20])
+    concept_id_by_name: dict[str, uuid.UUID] = {}
     for concept in concept_payload.concepts:
+        concept_id = uuid.uuid4()
+        key = _normalize_name(concept.name)
+        if not key or key in concept_id_by_name:
+            continue
+        concept_id_by_name[key] = concept_id
+        block_refs: list[str] = []
+        if concept.block_index is not None and 0 <= concept.block_index < len(block_rows):
+            block_refs = [str(block_rows[concept.block_index].id)]
         session.add(
             ConceptRow(
-                id=uuid.UUID(concept.id) if _is_uuid(concept.id) else uuid.uuid4(),
+                id=concept_id,
                 project_id=project_id,
-                name=concept.name,
-                description=concept.description,
-                block_refs=concept.block_refs,
-                included_in_lecture=concept.included_in_lecture,
+                name=concept.name.strip()[:200] or "Понятие",
+                description=concept.description[:500],
+                block_refs=block_refs,
+                included_in_lecture=True,
             )
         )
     for relation in concept_payload.relations:
+        source_id = concept_id_by_name.get(_normalize_name(relation.source_name))
+        target_id = concept_id_by_name.get(_normalize_name(relation.target_name))
+        if source_id is None or target_id is None or source_id == target_id:
+            continue
         session.add(
             ConceptRelationRow(
                 project_id=project_id,
-                source_id=uuid.UUID(relation.source_id) if _is_uuid(relation.source_id) else uuid.uuid4(),
-                target_id=uuid.UUID(relation.target_id) if _is_uuid(relation.target_id) else uuid.uuid4(),
-                relation_type=relation.relation_type,
-                confirmed=relation.confirmed,
+                source_id=source_id,
+                target_id=target_id,
+                relation_type=(relation.relation_type or "related")[:64],
+                confirmed=False,
             )
         )
     await session.flush()
@@ -212,12 +237,31 @@ async def run_analyze_course(
     )
 
 
-def _is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except ValueError:
-        return False
-    return True
+def _normalize_name(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def _fallback_concepts(blocks: list[DocumentBlockRow]) -> ConceptExtraction:
+    concepts: list[ExtractedConcept] = []
+    for index, block in enumerate(blocks[:8]):
+        title = block.text.split("\n", 1)[0].strip()[:80] or f"Понятие {index + 1}"
+        concepts.append(
+            ExtractedConcept(
+                name=title,
+                description=block.text[:160],
+                block_index=index,
+            )
+        )
+    relations: list[ExtractedRelation] = []
+    for index in range(len(concepts) - 1):
+        relations.append(
+            ExtractedRelation(
+                source_name=concepts[index].name,
+                target_name=concepts[index + 1].name,
+                relation_type="follows",
+            )
+        )
+    return ConceptExtraction(concepts=concepts, relations=relations)
 
 
 async def _extract_concepts(
@@ -226,22 +270,25 @@ async def _extract_concepts(
     project_title: str,
     blocks: list[DocumentBlockRow],
 ) -> ConceptExtraction:
-    if isinstance(llm, StubLanguageModel):
-        concepts = []
-        for index, block in enumerate(blocks[:5]):
-            concepts.append(
-                ConceptNode(
-                    id=str(uuid.uuid4()),
-                    name=f"Concept {index + 1}",
-                    description=block.text[:120],
-                    block_refs=[str(block.id)],
-                )
-            )
-        return ConceptExtraction(concepts=concepts, relations=[])
+    if isinstance(llm, StubLanguageModel) or not blocks:
+        return _fallback_concepts(blocks)
 
-    excerpt = "\n".join(f"- {b.text[:300]}" for b in blocks)
+    excerpt = "\n".join(f"{i}. {b.text[:220]}" for i, b in enumerate(blocks))
     messages = [
-        Message(role="system", content="Extract key course concepts and relations as JSON."),
-        Message(role="user", content=f"Course: {project_title}\n\nBlocks:\n{excerpt}"),
+        Message(
+            role="system",
+            content=(
+                "Извлеки 5–10 ключевых понятий курса. "
+                "Для связей используй source_name/target_name — точные имена из concepts. "
+                "block_index — индекс блока из списка (или null). Без UUID."
+            ),
+        ),
+        Message(role="user", content=f"Курс: {project_title}\n\nБлоки:\n{excerpt}"),
     ]
-    return await llm.generate_structured(messages=messages, response_model=ConceptExtraction)
+    try:
+        extracted = await llm.generate_structured(messages=messages, response_model=ConceptExtraction)
+    except (StructuredGenerationError, Exception):  # noqa: BLE001
+        return _fallback_concepts(blocks)
+    if not extracted.concepts:
+        return _fallback_concepts(blocks)
+    return extracted
